@@ -31,4 +31,8 @@ type cexp =
 	| Primop of primop * value list * var list * cexp list
   | Halt of value
 
+(** Program *)
 type program = cexp
+
+(** Produce S-expression that represents given program *)
+val to_sexpr : program -> SExpr.t

@@ -1,0 +1,2 @@
+let _ = handle id = effect x / r => r x in id ()
+

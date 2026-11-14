@@ -1,2 +1,6 @@
-let funkcja x = if x then 42 else 13
+## let funkcja x = if x then 42 else 13
+
+let funkcja x = x
+
+let _ = funkcja 10
 

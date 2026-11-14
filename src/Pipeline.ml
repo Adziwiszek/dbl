@@ -71,8 +71,8 @@ let cps_pipeline prog =
   (* Moje wyroby *)
   |> dump_sexpr true Lang.UntypedSExprPrinter.tr_program
   |> ToCPS.Main.tr_program
-  |> Cps.Optimize.opt_program
   |> dump_sexpr true Lang.CPS.to_sexpr
+  |> Cps.Optimize.opt_program
 
 let nocore_pipeline prog =
   prog

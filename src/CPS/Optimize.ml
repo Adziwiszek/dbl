@@ -13,7 +13,11 @@ module Env : sig
 
   val add_fun        : finfo -> t -> t
   val incr_fun_usage : CPS.var -> t -> t
+  val incr_fun_apps : CPS.var -> t -> t
   val get_fun_usage  : CPS.var -> t -> int
+  val get_fun_apps  : CPS.var -> t -> int
+
+  val update_fun_body : CPS.var -> CPS.cexp -> t -> t
 
   val print_all_funs : t -> unit
 
@@ -23,6 +27,7 @@ module Env : sig
 end = struct
   type fun_info = 
     { usages : int 
+    ; apps : int
     ; args : CPS.var list
     ; body : CPS.cexp
     }
@@ -33,14 +38,19 @@ end = struct
 
   let initial = { funs = Var.Map.empty }
 
-  let add_fun (f, vs, body) env = { env with 
-      funs = Var.Map.add f 
-      { usages = 0
-      ; args = vs
-      ; body = body
-      } 
-      env.funs 
-    } 
+  let add_fun (f, vs, body) env = 
+    match Var.Map.find_opt f env.funs with
+    | Some _ -> env
+    | None ->
+      { env with 
+        funs = Var.Map.add f 
+        { usages = 0
+        ; apps = 0
+        ; args = vs
+        ; body = body
+        } 
+        env.funs 
+      }
 
   let incr_fun_usage f env = 
     let funs' = 
@@ -50,16 +60,38 @@ end = struct
     in 
     { env with funs = funs' }
 
+  let incr_fun_apps f env = 
+    let funs' = 
+      match Var.Map.find_opt f env.funs with
+      | None -> env.funs
+      | Some i -> Var.Map.add f { i with apps = i.apps + 1 } env.funs
+    in 
+    { env with funs = funs' }
+
   let get_fun_usage f env =
     match Var.Map.find_opt f env.funs with
     | None -> 0
     | Some i -> i.usages
 
+  let get_fun_apps f env =
+    match Var.Map.find_opt f env.funs with
+    | None -> 0
+    | Some i -> i.apps
+
+  let update_fun_body f body env =
+    let funs' =
+      match Var.Map.find_opt f env.funs with
+      | None -> env.funs
+      | Some i -> Var.Map.add f { i with body = body } env.funs
+    in
+    { env with funs = funs' }
+
   let print_all_funs env =
     Var.Map.iter (fun f info -> 
       print_endline 
-        ("Function " ^ f.name ^ (UID.to_string f.uid) ^ " used " 
-        ^ (string_of_int info.usages) ^ " times.")
+        ("Function " ^ (Var.unique_name f) ^ " used " 
+        ^ (string_of_int info.usages) ^ " times | Applied "
+        ^ (string_of_int info.apps) ^ " times.")
     ) env.funs
 
   let get_var_from_val v =
@@ -79,7 +111,12 @@ end = struct
   let rec aux_subst e env =
     match e with
     | CPS.Ctor(n, vs, v, e) -> 
-      CPS.Ctor(n, vs, v, aux_subst e env)
+      CPS.Ctor(
+        n, 
+        List.map (fun v -> subst_var v env) vs, 
+        v, 
+        aux_subst e env
+      )
     | CPS.App(v, vs) ->
       CPS.App(
         subst_var v env,
@@ -95,7 +132,7 @@ end = struct
         subst_var v env, 
         List.map (fun (vars, body) -> (vars, aux_subst body env)) clauses
       )
-    | CPS.Halt _ -> e
+    | CPS.Halt v -> CPS.Halt (subst_var v env)
 
   let subst v vs env = 
     let f = get_var_from_val v in
@@ -108,18 +145,44 @@ end = struct
     env.funs 0
 end
 
-let val_incr_usage env v = 
+let incr_var_usage env v = 
   match v with
   | CPS.Var f -> Env.incr_fun_usage f env
   | _ -> env
+
+let incr_var_apps env v = 
+  match v with
+  | CPS.Var f -> Env.incr_fun_apps f env
+  | _ -> env
+
+let rec count_var_usage p env =
+  match p with
+  | CPS.Ctor(_, vs, _, e) -> 
+    List.fold_left (fun env v -> incr_var_usage env v) env vs
+    |> count_var_usage e
+
+	| CPS.App(v, vs) -> 
+    let env' = incr_var_usage env v in
+    List.fold_left incr_var_usage env' vs
+
+	| CPS.Fix(funs, e) -> 
+    let env' = List.fold_left (Fun.flip Env.add_fun) env funs in 
+    List.fold_left (fun env (_, _, e) -> count_var_usage e env) env' funs
+    |> count_var_usage e
+
+	| CPS.Switch(v, clauses) -> 
+    let env' = List.fold_left (fun env (_, body) -> count_var_usage body env) env clauses
+    in incr_var_usage env' v
+
+  | CPS.Halt v -> incr_var_usage env v
+
 
 let rec count_fun_apps p env =
   match p with
   | CPS.Ctor(_, _, _, e) -> count_fun_apps e env
 
 	| CPS.App(v, vs) -> 
-    let env' = val_incr_usage env v in
-    (*List.fold_left val_incr_usage env' vs*)
+    let env' = incr_var_apps env v in
     env'
 
 	| CPS.Fix(funs, e) -> 
@@ -132,6 +195,28 @@ let rec count_fun_apps p env =
 
   | CPS.Halt _ -> env
 
+let recount p =
+  Env.initial |> count_fun_apps p |> count_var_usage p
+
+let rec dead_variable_elim env p =
+  match p with
+  (* TODO: do dead variable elimination on Ctor *)
+  | CPS.Ctor(n, vs, v, e) -> 
+    CPS.Ctor(n, vs, v, dead_variable_elim env e)
+	| CPS.App _ | CPS.Halt _ -> p
+	| CPS.Fix(funs, e) -> 
+    let funs' = 
+      funs
+      |> List.filter (fun (f, _, _) -> Env.get_fun_usage f env > 0)
+      |> List.map (fun (f, vars, body) -> (f, vars, dead_variable_elim env body))
+    in let rest = dead_variable_elim env e in
+    if List.length funs' > 0 then CPS.Fix(funs', rest) else rest
+	| CPS.Switch(v, clauses) ->
+    CPS.Switch(
+      v,
+      List.map (fun (vs, e) -> (vs, dead_variable_elim env e)) clauses
+    )
+
 let can_beta_contract v env =
   match v with
   | CPS.Var f -> 
@@ -139,50 +224,41 @@ let can_beta_contract v env =
     Env.get_fun_usage f env = 1
   | _ -> false
 
+(* TODO: Prevent infinite inlining in mutually recursive functions. *)
 let rec beta_contraction env p =
   match p with
-  | CPS.Ctor(n, vs, v, e) -> 
-    CPS.Ctor(n, vs, v, beta_contraction env e)
-
-	| CPS.App(v, vs) ->
-    begin match v with
-    | CPS.Var f ->
-      if Env.get_fun_usage f env  = 1 
-      then let p' = Env.subst v vs env in
-        print_endline ("substituted " ^ (Var.unique_name f));
-        SExpr.pretty_stdout (Lang.CPS.to_sexpr p');
-        p'
-      else p
-    | _ -> p
-    end
-
+  | CPS.Ctor(n, vs, v, e) -> CPS.Ctor(n, vs, v, beta_contraction env e)
+	| CPS.App(CPS.Var f, vs) when Env.get_fun_usage f env = 1 ->
+    Env.subst (CPS.Var f) vs env
+  | CPS.App _ | CPS.Halt _ -> p
 	| CPS.Fix(funs, e) -> 
     let funs' = 
-      funs
-      (*|> List.map (fun (f, vars, body) -> (f, vars, beta_contraction env body))*)
-      (*|> List.filter (fun (f, _, _) -> Env.get_fun_usage f env <> 1)*)
-    in
-    let rest = beta_contraction env e in
-    if List.length funs' > 0 then CPS.Fix(funs', rest) else rest
-
+      List.map 
+        (fun (f, vars, body) -> (f, vars, beta_contraction env body)) 
+        funs
+    in let env' = 
+      List.fold_left 
+        (fun env (f, _, body) -> Env.update_fun_body f body env) 
+        env 
+        funs' 
+    in CPS.Fix(funs', beta_contraction env' e)
 	| CPS.Switch(v, clauses) ->
     CPS.Switch(
       v,
       List.map (fun (vs, e) -> (vs, beta_contraction env e)) clauses
     )
 
-  | CPS.Halt _ -> p
-
 let rec constant_folding limit p =
-  let env = count_fun_apps p Env.initial in
-  Env.print_all_funs env;
-  if Env.available_beta_contr env = 0 || limit = 0 then p
-  else p
-    |> beta_contraction env
-    |> constant_folding (limit - 1)
+  print_endline "Doing constant_folding----------------------";
+  if limit = 0 then p
+  else
+    let p1 = beta_contraction (recount p) p in
+    let p2 = dead_variable_elim (recount p1) p1 in
+    SExpr.pretty_stdout (Lang.CPS.to_sexpr p2);
+    if p2 = p then p else constant_folding (limit - 1) p2
 
 let opt_program p = 
-  constant_folding 1 p
+  constant_folding 30 p
   (*
   let env = count_fun_apps p Env.initial in
   Env.print_all_funs env;

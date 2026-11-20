@@ -161,39 +161,29 @@ let rec count_var_usage p env =
     List.fold_left (fun env v -> incr_var_usage env v) env vs
     |> Env.add_fun (v, [], CPS.Halt (CPS.Int 0))
     |> count_var_usage e
-
 	| CPS.App(v, vs) -> 
     let env' = incr_var_usage env v in
     List.fold_left incr_var_usage env' vs
-
 	| CPS.Fix(funs, e) -> 
     let env' = List.fold_left (Fun.flip Env.add_fun) env funs in 
     List.fold_left (fun env (_, _, e) -> count_var_usage e env) env' funs
     |> count_var_usage e
-
 	| CPS.Switch(v, clauses) -> 
     let env' = List.fold_left (fun env (_, body) -> count_var_usage body env) env clauses
     in incr_var_usage env' v
-
   | CPS.Halt v -> incr_var_usage env v
 
 
 let rec count_fun_apps p env =
   match p with
   | CPS.Ctor(_, _, _, e) -> count_fun_apps e env
-
-	| CPS.App(v, vs) -> 
-    let env' = incr_var_apps env v in
-    env'
-
+	| CPS.App(v, vs) -> incr_var_apps env v
 	| CPS.Fix(funs, e) -> 
     let env' = List.fold_left (Fun.flip Env.add_fun) env funs in 
     List.fold_left (fun env (_, _, e) -> count_fun_apps e env) env' funs
     |> count_fun_apps e
-
 	| CPS.Switch(_, clauses) -> 
     List.fold_left (fun env (_, body) -> count_fun_apps body env) env clauses
-
   | CPS.Halt _ -> env
 
 let recount p =

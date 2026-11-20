@@ -157,8 +157,9 @@ let incr_var_apps env v =
 
 let rec count_var_usage p env =
   match p with
-  | CPS.Ctor(_, vs, _, e) -> 
+  | CPS.Ctor(_, vs, v, e) -> 
     List.fold_left (fun env v -> incr_var_usage env v) env vs
+    |> Env.add_fun (v, [], CPS.Halt (CPS.Int 0))
     |> count_var_usage e
 
 	| CPS.App(v, vs) -> 
@@ -200,9 +201,11 @@ let recount p =
 
 let rec dead_variable_elim env p =
   match p with
-  (* TODO: do dead variable elimination on Ctor *)
-  | CPS.Ctor(n, vs, v, e) -> 
-    CPS.Ctor(n, vs, v, dead_variable_elim env e)
+  | CPS.Ctor(n, vs, v, e)  ->
+    let cont = dead_variable_elim env e in
+    if Env.get_fun_usage v env = 0 
+    then cont
+    else CPS.Ctor(n, vs, v, cont)
 	| CPS.App _ | CPS.Halt _ -> p
 	| CPS.Fix(funs, e) -> 
     let funs' = 

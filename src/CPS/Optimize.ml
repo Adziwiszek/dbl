@@ -145,49 +145,38 @@ end = struct
     env.funs 0
 end
 
-let incr_var_usage env v = 
+let incr_var_usage v env = 
   match v with
   | CPS.Var f -> Env.incr_fun_usage f env
   | _ -> env
 
-let incr_var_apps env v = 
+let incr_var_apps v env = 
   match v with
   | CPS.Var f -> Env.incr_fun_apps f env
   | _ -> env
 
-let rec count_var_usage p env =
+let rec count_statistics p env =
   match p with
   | CPS.Ctor(_, vs, v, e) -> 
-    List.fold_left (fun env v -> incr_var_usage env v) env vs
+    List.fold_left (Fun.flip incr_var_usage) env vs
     |> Env.add_fun (v, [], CPS.Halt (CPS.Int 0))
-    |> count_var_usage e
+    |> count_statistics e
 	| CPS.App(v, vs) -> 
-    let env' = incr_var_usage env v in
-    List.fold_left incr_var_usage env' vs
+    let env' =env
+    |> incr_var_usage v
+    |> incr_var_apps v
+    in List.fold_left (Fun.flip incr_var_usage) env' vs
 	| CPS.Fix(funs, e) -> 
-    let env' = List.fold_left (Fun.flip Env.add_fun) env funs in 
-    List.fold_left (fun env (_, _, e) -> count_var_usage e env) env' funs
-    |> count_var_usage e
+    let env'  = List.fold_left (Fun.flip Env.add_fun) env funs in 
+    List.fold_left (fun env (_, _, e) -> count_statistics e env) env' funs
+    |> count_statistics e
 	| CPS.Switch(v, clauses) -> 
-    let env' = List.fold_left (fun env (_, body) -> count_var_usage body env) env clauses
-    in incr_var_usage env' v
-  | CPS.Halt v -> incr_var_usage env v
-
-
-let rec count_fun_apps p env =
-  match p with
-  | CPS.Ctor(_, _, _, e) -> count_fun_apps e env
-	| CPS.App(v, vs) -> incr_var_apps env v
-	| CPS.Fix(funs, e) -> 
-    let env' = List.fold_left (Fun.flip Env.add_fun) env funs in 
-    List.fold_left (fun env (_, _, e) -> count_fun_apps e env) env' funs
-    |> count_fun_apps e
-	| CPS.Switch(_, clauses) -> 
-    List.fold_left (fun env (_, body) -> count_fun_apps body env) env clauses
-  | CPS.Halt _ -> env
+    List.fold_left (fun env (_, body) -> count_statistics body env) env clauses
+    |> incr_var_usage v
+  | CPS.Halt v -> incr_var_usage v env
 
 let recount p =
-  Env.initial |> count_fun_apps p |> count_var_usage p
+  Env.initial |> count_statistics p
 
 let rec dead_variable_elim env p =
   match p with
@@ -251,7 +240,7 @@ let rec constant_folding limit p =
     if p2 = p then p else constant_folding (limit - 1) p2
 
 let opt_program p = 
-  constant_folding 30 p
+  constant_folding 10 p
   (*
   let env = count_fun_apps p Env.initial in
   Env.print_all_funs env;

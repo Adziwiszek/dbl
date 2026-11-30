@@ -22,7 +22,7 @@ let rec tr_expr (e : cexp) : SExpr.t =
 	| App _ -> tr_app e
   | Fix _ -> tr_fn e
 	| Switch _ -> tr_switch e
-  | Halt _ -> Sym "Halt"
+  | Halt s -> List [Sym "Halt"; tr_value s]
 
 and tr_fn (e : cexp) : SExpr.t =
   let aux_tr_fn x : SExpr.t = 

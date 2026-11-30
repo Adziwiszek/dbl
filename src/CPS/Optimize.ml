@@ -42,8 +42,7 @@ end = struct
     match Var.Map.find_opt f env.funs with
     | Some _ -> env
     | None ->
-      { env with 
-        funs = Var.Map.add f 
+      { funs = Var.Map.add f 
         { usages = 0
         ; apps = 0
         ; args = vs
@@ -58,7 +57,7 @@ end = struct
       | None -> env.funs
       | Some i -> Var.Map.add f { i with usages = i.usages + 1 } env.funs
     in 
-    { env with funs = funs' }
+    { funs = funs' }
 
   let incr_fun_apps f env = 
     let funs' = 
@@ -66,7 +65,7 @@ end = struct
       | None -> env.funs
       | Some i -> Var.Map.add f { i with apps = i.apps + 1 } env.funs
     in 
-    { env with funs = funs' }
+    { funs = funs' }
 
   let get_fun_usage f env =
     match Var.Map.find_opt f env.funs with
@@ -84,7 +83,7 @@ end = struct
       | None -> env.funs
       | Some i -> Var.Map.add f { i with body = body } env.funs
     in
-    { env with funs = funs' }
+    { funs = funs' }
 
   let print_all_funs env =
     Var.Map.iter (fun f info -> 

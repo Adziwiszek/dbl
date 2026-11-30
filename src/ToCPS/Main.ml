@@ -6,7 +6,7 @@ open Common
 
 type cont = T.value -> T.cexp 
 
-let cps_conversion_error err_msg = failwith ("CPS conversion error: " ^ err_msg)
+let cps_conversion_error err_msg = failwith ("Internal CPS conversion error: " ^ err_msg)
 
 let convert_lit (l : S.lit) : T.value =
   match l with
@@ -38,18 +38,16 @@ let rec tr_expr (e : S.expr) (c : cont) : T.program =
     )
 
   | S.ELetRec(fns, e)->
-    let rec aux_tr_fn fns =
-      match fns with
-      | [] -> []
-      | (v, e) :: fns' -> 
-          (* Fresh function name *)
-          let f = Var.fresh () in
-          (* Continuation that f will receive *)
-          let k = Var.fresh () in
-          let f_body = tr_expr e (fun e_cps -> T.App(T.Var k, [e_cps])) in
-          (f, [v; k], f_body) :: aux_tr_fn fns'
-    in 
-    T.Fix(aux_tr_fn fns, tr_expr e c)
+    let tr_def (f, rhs) =
+      match rhs with
+      | S.EFn(x, body) ->
+        let k = Var.fresh () in
+        let f_body = tr_expr body (fun v -> T.App(T.Var k, [v])) in
+        (f, [x; k], f_body)
+      | _ ->
+        cps_conversion_error "let rec: right-hand side must be a function"
+    in
+    T.Fix(List.map tr_def fns, tr_expr e c)
 
   | S.EFn(v, e) -> 
     (* Variable that this function is bound to in the continuation *)

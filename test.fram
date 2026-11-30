@@ -3,9 +3,14 @@
 let some_extern =
   (extern dbl_some_extern : Int ->[IO] Unit)
 
-let funkcja x = x
+let funkcja x = if True then x else x
+
+rec
+  let f x = x
+  let g y = f (fn y => y) y
+end
 
 let _ = 
-  let x = funkcja 10 in
+  let x = funkcja (g 10) in
   some_extern x
 

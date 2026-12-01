@@ -9,23 +9,41 @@ exception Runtime_error = ExternalUtils.Runtime_error
 (** Evaluator *)
 (* ========================================================================= *)
 
-let run_stack v stack =
+let run_stack (v : value) (stack : frame list) : unit =
   match stack with
   | [] -> failwith "Runtime error"
   | f :: stack -> f.f_ret v f.f_cont stack
 
 (** reset0 operator *)
-let reset0 l vs comp ret cont stack =
+let reset0 
+  (l : UID.t)
+  (vs : value list)
+  (comp : value comp)
+  (ret : (value -> value comp))
+  (cont : (value -> ans))
+  (stack : frame list) :
+  'a =
   comp run_stack
     ({ f_label = l; f_vals = vs; f_ret = ret; f_cont = cont } :: stack)
 
-let rec reify_cont gstack v cont stack =
+let rec reify_cont 
+  (gstack : frame list)
+  (v : value)
+  (cont : value -> ans)
+  (stack : frame list) :
+  unit =
   match gstack with
   | [] -> cont v stack
   | f :: gstack ->
     reify_cont gstack v f.f_cont ({ f with f_cont = cont } :: stack)
 
-let rec grab l comp cont gstack stack =
+let rec grab
+  (l : UID.t)
+  (comp : (value list -> value -> value comp))
+  (cont : (value -> ans))
+  (gstack : frame list)
+  (stack : frame list) :
+  unit =
   match stack with
   | [] -> failwith "Unhandled effect"
   | f :: stack ->
@@ -37,7 +55,12 @@ let rec grab l comp cont gstack stack =
       grab l comp cont gstack stack
 
 (** Shift0 operator *)
-let shift0 l comp cont stack =
+let shift0 
+  (l : UID.t)
+  (comp : (value list -> value -> (value -> ans) -> frame list -> unit))
+  (cont : (value -> ans))
+  (stack : frame list) :
+  unit =
   grab l comp cont [] stack
 
 let eval_lit (l : Lang.Untyped.lit) =

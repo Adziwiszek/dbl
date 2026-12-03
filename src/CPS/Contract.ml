@@ -13,24 +13,35 @@ type info =
 type env_t = { info: info; used: int ref; called: int ref }
 type t = env_t Var.Map.t 
 
-let find = Var.Map.find
+let report_error fmt =
+  Printf.ksprintf (fun msg -> failwith ("Internal Contract error! " ^ msg)) fmt
+
+let initial = Var.Map.empty
+let find v env =
+  match Var.Map.find_opt v env with
+  | Some v -> v
+  | None -> report_error "Variable %s not found" (Var.unique_name v)
 let enter = Var.Map.add
 
-let use env = function
-  | CPS.Var v | CPS.Label v -> (find v env).used |> incr
+let use' op env = function
+  | CPS.Var v | CPS.Label v -> (find v env).used |> op
   | _ -> ()
-let useLess env = function
-  | CPS.Var v | CPS.Label v -> (find v env).used |> decr
-  | _ -> ()
+let use = use' incr
+let useLess = use' decr
 let usedOnce env v = !((find v env).used) = 1
 let used env v = !((find v env).used) > 0
 
-let call env = function
+let call' op env = function
   | CPS.Var v ->
     let { used; called; _ } = find v env in
-    incr used; incr called
+    op used; op called
   | _ -> ()
+let call = call' incr
+let callLess = call' decr
 
+(**
+  Add function definition to the env
+ *)
 let enterFN env (f, vs, e) =
   let info =
     { used = ref 0
@@ -42,16 +53,22 @@ let enterFN env (f, vs, e) =
     }
   in enter f info env
 
+(* TODO: add checking if function will drop arguments *)
+let checkFN env (f, vs, e) = env
+
 let rec count_data p env =
   match p with
   | CPS.Ctor(_, vs, v, e) ->
     List.iter (use env) vs;
     count_data e env
 	| CPS.App(v, vs) ->
+    call env v;
     List.iter (use env) vs; env
 	| CPS.Fix(funs, e) ->
-    List.fold_left enterFN env funs
-    |> count_data e
+    let env1 = List.fold_left enterFN env funs in
+    let env2 = List.fold_left rec_count_body env1 funs in 
+    let env3 = count_data e env2 in
+    List.fold_left checkFN env3 funs
     (* TODO: check if function is escaping (used <> called)
        if so then don't drop args *)
   | CPS.Switch(v, cls) ->
@@ -60,5 +77,54 @@ let rec count_data p env =
   | CPS.Halt v ->
     use env v; env
 
+  (** Helper function to count statistics inside of function bodies. *)
+and rec_count_body env (_, _, body) = count_data body env
 
-let contract p = p
+let rec g cexp env =
+  match cexp with
+  | CPS.App(f, vs) ->
+    let trybeta f_var =
+      let { used = u; called = c; info } = find f_var env in
+      begin match info with
+      | FunInfo { args; body } when !c = 1 ->
+        begin match !body with
+        | Some b ->
+          callLess env f;
+          List.iter (useLess env) vs;
+          body := None;
+          g b env
+        | None -> cexp
+        end
+      | _ -> cexp
+      end
+    in
+    begin match f with
+    | CPS.Var f_var -> trybeta f_var
+    | _ -> cexp
+    end
+
+  | CPS.Fix(funs, e) ->
+    let e' = g e env in
+    let funs' = opt_fix_funs funs env in
+    CPS.Fix(funs', e')
+
+  | CPS.Ctor(n, vs, v, e) ->
+    CPS.Ctor(n, vs, v, g e env)
+
+  | CPS.Switch(v, cls) ->
+    CPS.Switch(v, List.map (fun (vs, e) -> (vs, g e env)) cls)
+
+  | CPS.Halt _ -> cexp
+
+  (**
+    Helper function for optimizing function definitions in Fix.
+    Performs dead variable elimination, removes all definitions
+    that have 1 or 0 uses (0 uses -> unused, 1 use -> it will be inlined).
+   *)
+and opt_fix_funs funs env =
+  List.filter (fun (f, _, _) -> !((find f env).used) > 1) 
+  funs
+
+
+let contract p =
+  g p (count_data p initial)

@@ -239,7 +239,9 @@ let rec constant_folding limit p =
     if p2 = p then p else constant_folding (limit - 1) p2
 
 let opt_program p = 
-  constant_folding 10 p
+  Contract.contract p
+  (* constant_folding 10 p*)
+
   (*
   let env = count_fun_apps p Env.initial in
   Env.print_all_funs env;

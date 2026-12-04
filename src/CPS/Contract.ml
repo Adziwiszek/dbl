@@ -28,8 +28,16 @@ let use' op env = function
   | _ -> ()
 let use = use' incr
 let useLess = use' decr
+let useD d = use' (fun u -> u := !u + d)
 let usedOnce env v = !((find v env).used) = 1
 let used env v = !((find v env).used) > 0
+
+let app' op env = function
+  | CPS.Var v | CPS.Label v -> (find v env).called |> op
+  | _ -> ()
+let app = app' incr
+let appLess = app' decr
+let appD d = app' (fun c -> c := !c + d)
 
 let call' op env = function
   | CPS.Var v ->
@@ -79,6 +87,25 @@ let rec count_data p env =
 
   (** Helper function to count statistics inside of function bodies. *)
 and rec_count_body env (_, _, body) = count_data body env
+
+let census delta env cexp =
+  let rec aux cexp =
+    match cexp with
+    | CPS.Fix(funs, e) ->
+        List.iter (fun (_, _, b) -> aux b) funs;
+        aux e
+    | CPS.App(v, vs) ->
+        appD delta env v;
+        List.iter (useD delta env) vs
+    | CPS.Ctor(n, vs, v, e) ->
+        List.iter (useD delta env) vs;
+        aux e
+    | CPS.Switch(v, cls) ->
+        appD delta env v;
+        List.iter (fun (_, e) -> aux e) cls
+    | CPS.Halt v -> useD delta env v
+         
+  in aux cexp
 
 let rec g cexp env =
   match cexp with

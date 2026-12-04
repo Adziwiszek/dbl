@@ -8,6 +8,7 @@ type info =
   | FunInfo of 
     { args : CPS.var list
     ; body : CPS.cexp option ref
+    ; selfRec : bool
     }
 
 type env_t = { info: info; used: int ref; called: int ref }
@@ -25,27 +26,37 @@ let enter = Var.Map.add
 
 let use' op env = function
   | CPS.Var v | CPS.Label v -> (find v env).used |> op
-  | _ -> ()
+  | _ -> report_error "Can't use this value."
 let use = use' incr
 let useLess = use' decr
 let useD d = use' (fun u -> u := !u + d)
-let usedOnce env v = !((find v env).used) = 1
-let used env v = !((find v env).used) > 0
+let usedOnce env v = use' (fun u -> !u = 1)
+let used = use' (fun u -> !u > 0)
 
 let app' op env = function
   | CPS.Var v | CPS.Label v -> (find v env).called |> op
-  | _ -> ()
+  | _ -> report_error "Can't use this value."
 let app = app' incr
 let appLess = app' decr
 let appD d = app' (fun c -> c := !c + d)
 
 let call' op env = function
-  | CPS.Var v ->
-    let { used; called; _ } = find v env in
-    op used; op called
-  | _ -> ()
+  | CPS.Var v -> (find v env).called |> op
+  | _ -> report_error "Can't use this value."
 let call = call' incr
 let callLess = call' decr
+let called = call' (fun c -> !c > 0)
+
+let rec cexp_calls_var cexp v =
+  match cexp with
+  | CPS.App(Var v', _) -> Var.equal v' v
+  | CPS.App _ -> false
+  | CPS.Fix(funs, e) ->
+    List.exists (fun (_, _, b) -> cexp_calls_var b v) funs ||
+    cexp_calls_var e v
+  | CPS.Switch(_, cls) -> List.exists (fun (_, b) -> cexp_calls_var b v) cls
+  | CPS.Ctor(_, _, _, e) -> cexp_calls_var e v
+  | CPS.Halt _ -> false
 
 (**
   Add function definition to the env
@@ -57,6 +68,7 @@ let enterFN env (f, vs, e) =
     ; info = FunInfo
       { args = vs
       ; body = ref (Some e)
+      ; selfRec = cexp_calls_var e f
       }
     }
   in enter f info env
@@ -111,18 +123,21 @@ let rec g cexp env =
   match cexp with
   | CPS.App(f, vs) ->
     let trybeta f_var =
-      let { used = u; called = c; info } = find f_var env in
-      begin match info with
-      | FunInfo { args; body } when !c = 1 ->
-        begin match !body with
-        | Some b ->
-          callLess env f;
-          List.iter (useLess env) vs;
-          body := None;
-          g b env
-        | None -> cexp
+      begin match Var.Map.find_opt f_var env with
+      | None -> cexp
+      | Some { used = u; called = c; info } ->
+        begin match info with
+        | FunInfo { args; body; _ } when !c = 1 ->
+          begin match !body with
+          | Some b ->
+            callLess env f;
+            List.iter (useLess env) vs;
+            body := None;
+            g b env
+          | None -> cexp
+          end
+        | _ -> cexp
         end
-      | _ -> cexp
       end
     in
     begin match f with
@@ -142,6 +157,28 @@ let rec g cexp env =
     CPS.Switch(v, List.map (fun (vs, e) -> (vs, g e env)) cls)
 
   | CPS.Halt _ -> cexp
+
+  (** Performs contraction on a function definition. Returns an option
+      with a function, if it will be kept. *)
+and contract_fun env (f, vs, b) =
+  let { used; called; info; _ } = find f env in 
+  let FunInfo { args; body; selfRec } = info in
+  match !called, !used with
+  (* Function is not called nor used anywhere so we just update the 
+   statistics of variables that are used inside of it. *)
+  | 0, 0 -> census (-1) env b; None 
+  (* Function is applied exactly once and that means that it will
+   get inlined (if it's not used in itself) *)
+  | 1, 0 when not selfRec ->
+    if Option.is_some !body then census (-1) env b; None
+  | _ ->
+    begin match !body with
+    | None -> None
+    | Some _ ->
+      if !called = 0 && !used = 0
+      then (census (-1) env b; None)
+      else (body := None; Some (f, vs, g b env))
+    end
 
   (**
     Helper function for optimizing function definitions in Fix.

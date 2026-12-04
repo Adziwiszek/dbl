@@ -25,27 +25,26 @@ let enter = Var.Map.add
 
 let use' op env = function
   | CPS.Var v | CPS.Label v -> (find v env).used |> op
-  | _ -> ()
+  | _ -> report_error "Can't use this value."
 let use = use' incr
 let useLess = use' decr
 let useD d = use' (fun u -> u := !u + d)
-let usedOnce env v = !((find v env).used) = 1
-let used env v = !((find v env).used) > 0
+let usedOnce env v = use' (fun u -> !u = 1)
+let used = use' (fun u -> !u > 0)
 
 let app' op env = function
   | CPS.Var v | CPS.Label v -> (find v env).called |> op
-  | _ -> ()
+  | _ -> report_error "Can't use this value."
 let app = app' incr
 let appLess = app' decr
 let appD d = app' (fun c -> c := !c + d)
 
 let call' op env = function
-  | CPS.Var v ->
-    let { used; called; _ } = find v env in
-    op used; op called
-  | _ -> ()
+  | CPS.Var v -> (find v env).called |> op
+  | _ -> report_error "Can't use this value."
 let call = call' incr
 let callLess = call' decr
+let called = call' (fun c -> !c > 0)
 
 (**
   Add function definition to the env
@@ -142,6 +141,17 @@ let rec g cexp env =
     CPS.Switch(v, List.map (fun (vs, e) -> (vs, g e env)) cls)
 
   | CPS.Halt _ -> cexp
+
+and contract_fun env (f, vs, b) =
+  let {used; called; _ } = find f env in 
+  match !called, !used with
+  (* Function is not called nor used anywhere so we just update the 
+   statistics of variables that are used inside of it *)
+  | 0, 0 -> census (-1) env b
+  (* Function is applied exactly once and that means that it will
+   get inlined*)
+  | 1, 0 -> _
+  | _ -> _
 
   (**
     Helper function for optimizing function definitions in Fix.

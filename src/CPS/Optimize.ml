@@ -6,6 +6,35 @@ open Common
 
 type finfo = CPS.var * CPS.var list * CPS.cexp
 
+let set_sub set1 set2 =
+  Var.Set.filter (fun v -> Var.Set.find_opt v set2 |> Option.is_none) set1
+
+let fv (cexp : CPS.cexp) : Var.Set.t =
+  let val_to_var_set vs =
+    List.filter_map (fun v -> match v with | CPS.Var f -> Some f | _ -> None) vs
+    |> Var.Set.of_list
+  in
+  let rec aux cexp fv =
+    match cexp with
+    | CPS.Fix(funs, e) ->
+      let f_vars = List.fold_left (fun acc (f, _, _) -> Var.Set.add f acc) Var.Set.empty funs in
+      let fv_e = aux e fv in
+      set_sub fv_e f_vars
+    | CPS.App(v, vs) ->
+      let vars = val_to_var_set (v :: vs) in
+      Var.Set.union fv vars
+    | CPS.Ctor(_, vs, v, e) ->
+      let e_fv = aux e fv in
+      let vars = val_to_var_set (CPS.Var v :: vs) in
+      Var.Set.union e_fv vars
+    | CPS.Switch(v, cls) ->
+      let cls_fv = List.map (fun (vs, b) -> 
+        let vs_set = Var.Set.of_list vs in
+        let b_fv = aux b Var.15:45:03
+    | CPS.Halt (CPS.Var f) -> Var.Set.add f fv
+    | CPS.Halt _ -> fv
+  in aux cexp Var.Set.empty
+
 module Env : sig
   type t
 
@@ -24,12 +53,15 @@ module Env : sig
   val subst : CPS.value -> CPS.value list -> t -> CPS.cexp
 
   val available_beta_contr : t -> int
+
+  val can_contract : CPS.var -> t -> bool
 end = struct
   type fun_info = 
     { usages : int 
     ; apps : int
     ; args : CPS.var list
     ; body : CPS.cexp
+    ; selfRec : bool
     }
 
   type t = 
@@ -142,6 +174,9 @@ end = struct
   let available_beta_contr env =
     Var.Map.fold (fun _ finfo acc -> acc + (if finfo.usages = 1 then 1 else 0))
     env.funs 0
+
+  let can_contract v env =
+
 end
 
 let incr_var_usage v env = 
@@ -229,6 +264,34 @@ let rec beta_contraction env p =
       List.map (fun (vs, e) -> (vs, beta_contraction env e)) clauses
     )
 
+let rec contract env p =
+  match p with
+  | CPS.Ctor(n, vs, v, e) ->
+    let e' = contract env e in
+    if Env.get_fun_usage v env = 0 
+    then e'
+    else CPS.Ctor(n, vs, v, e')
+
+	| CPS.App(CPS.Var f, vs) when Env.can_inline f env ->
+    Env.subst (CPS.Var f) vs env
+  | CPS.App _ | CPS.Halt _ -> p
+	| CPS.Fix(funs, e) -> 
+    let funs' = 
+      List.map 
+        (fun (f, vars, body) -> (f, vars, beta_contraction env body)) 
+        funs
+    in let env' = 
+      List.fold_left 
+        (fun env (f, _, body) -> Env.update_fun_body f body env) 
+        env 
+        funs' 
+    in CPS.Fix(funs', beta_contraction env' e)
+	| CPS.Switch(v, clauses) ->
+    CPS.Switch(
+      v,
+      List.map (fun (vs, e) -> (vs, beta_contraction env e)) clauses
+    )
+
 let rec constant_folding limit p =
   print_endline "Doing constant_folding----------------------";
   if limit = 0 then p
@@ -239,8 +302,8 @@ let rec constant_folding limit p =
     if p2 = p then p else constant_folding (limit - 1) p2
 
 let opt_program p = 
-  Contract.contract p
-  (* constant_folding 10 p*)
+  (* Contract.contract p *)
+  constant_folding 10 p
 
   (*
   let env = count_fun_apps p Env.initial in

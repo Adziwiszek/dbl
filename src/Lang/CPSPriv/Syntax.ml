@@ -13,7 +13,7 @@ type cexp =
   | Ctor of int * value list * var * cexp
 	| App of value * value list
 	| Fix of (var * var list * cexp) list * cexp
-	| Switch of value * clause list
+	| Match of value * clause list
   | Halt of value
 
 and clause = var list * cexp

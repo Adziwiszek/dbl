@@ -91,7 +91,7 @@ let rec tr_expr (e : S.expr) (c : cont) : T.program =
         (vars, tr_expr e (fun e_cps -> T.App(T.Var k, [e_cps]))) in
       let cps_clauses = List.map tr_clause clauses in
 
-      T.Fix([c_as_fun], T.Switch(v_cps, cps_clauses))
+      T.Fix([c_as_fun], T.Match(v_cps, cps_clauses))
     ) 
 
   (* TODO: Algebraic effects *)

@@ -52,7 +52,7 @@ and tr_switch e =
   in
   match e with
   | Switch(v, cls) ->
-    List ( Sym "switch" :: List.map aux_tr_cls cls )
+    List ( Sym "switch" :: tr_value v :: List.map aux_tr_cls cls )
   | _ -> tr_expr e
 
 let tr_program p = 

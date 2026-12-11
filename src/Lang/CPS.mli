@@ -34,7 +34,7 @@ type cexp =
       - `cexp`, function body
    *)
 
-	| Switch of value * clause list
+	| Match of value * clause list
   (** 
       `value`, thing being matched
       `clause list`, list of clauses

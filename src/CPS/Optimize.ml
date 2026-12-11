@@ -31,6 +31,9 @@ let rec fv (cexp : CPS.cexp) : Var.Set.t =
       Var.Set.union acc (Var.Set.diff (fv b) (Var.Set.of_list xs)))
       (of_val v) cls
 
+(**
+   Environment for contraction optimizations.
+ *)
 module Env : sig
   type t
 
@@ -61,8 +64,6 @@ module Env : sig
   val print_all_funs : t -> unit
 
   val find : CPS.var -> t -> t' option
-
-  val available_beta_contr : t -> int
 
   val can_inline : CPS.var -> t -> bool
 end = struct
@@ -142,10 +143,10 @@ end = struct
         ^ (string_of_int info.calls) ^ " times.")
     ) env
 
-  let available_beta_contr env =
-    Var.Map.fold (fun _ finfo acc -> acc + (if finfo.usages = 1 then 1 else 0))
-    env 0
-
+  (**
+     Checks whether a function can be safely inlined. It must be used exactly
+     once and if a function f will be inlined it can't call itself.
+   *)
   let can_inline v env =
     match Var.Map.find_opt v env with
     | Some { info = FunInfo {selfRec; _ } ; calls; usages } ->
@@ -153,6 +154,9 @@ end = struct
     | _ -> false
 end
 
+(**
+   Collects statistics about the prograp p into the env.
+ *)
 let rec count_statistics p env =
   match p with
   | CPS.Ctor(_, vs, v, e) -> 
@@ -173,6 +177,10 @@ let rec count_statistics p env =
     |> Env.useV v
   | CPS.Halt v -> Env.useV v env
 
+(**
+   Performs dead variable elimination, eliminates variables that are not used
+   or called anywhere in the program.
+ *)
 let rec dead_variable_elim env p =
   match p with
   | CPS.Ctor(n, vs, v, e)  ->
@@ -207,8 +215,7 @@ let rec dead_variable_elim env p =
 let remap_var remap v =
   match Var.Map.find_opt v remap with
   | None -> CPS.Var v
-  | Some (CPS.Var _ as v') -> v'
-  | Some v -> v
+  | Some v' -> v'
 
 let remap_val remap v =
   match v with
@@ -218,12 +225,17 @@ let remap_val remap v =
 let remap_vals remap = List.map (remap_val remap)
 
 let update_remap vars vals remap =
-  List.combine vars vals |> List.fold_left (fun remap (var, value) -> Var.Map.add var value remap) remap
+  List.combine vars vals |> 
+  List.fold_left (fun remap (var, value) -> Var.Map.add var value remap) remap
 
 let var_of_val = function
   | CPS.Var f -> f
   | _ -> report_error "Expected var!"
 
+(**
+   Beta contraction is the beta expansion of function that are called only
+   once.
+ *)
 let rec beta_contraction env p remap =
   match p with
   | CPS.Ctor(n, vs, v, e) ->
@@ -261,6 +273,11 @@ let rec beta_contraction env p remap =
       remap_val remap v,
       List.map (fun (vs, e) -> (vs, beta_contraction env e remap)) clauses
     )
+
+(**
+  Constant propagation in the CPS program.
+ *)
+let rec const_prop env p = p
 
 let recount p =
   Env.initial |> count_statistics p

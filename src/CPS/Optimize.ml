@@ -26,7 +26,7 @@ let rec fv (cexp : CPS.cexp) : Var.Set.t =
         Var.Set.union acc (Var.Set.diff (fv body) (Var.Set.of_list args)))
         Var.Set.empty funs in
     Var.Set.diff (Var.Set.union in_funs (fv k)) bound
-  | CPS.Switch(v, cls) ->
+  | CPS.Match(v, cls) ->
     List.fold_left (fun acc (xs, b) ->
       Var.Set.union acc (Var.Set.diff (fv b) (Var.Set.of_list xs)))
       (of_val v) cls
@@ -168,7 +168,7 @@ let rec count_statistics p env =
     let env' = List.fold_left (Fun.flip Env.add_fun) env funs in 
     List.fold_left (fun env (_, _, e) -> count_statistics e env) env' funs
     |> count_statistics e
-	| CPS.Switch(v, clauses) -> 
+	| CPS.Match(v, clauses) -> 
     List.fold_left (fun env (_, body) -> count_statistics body env) env clauses
     |> Env.useV v
   | CPS.Halt v -> Env.useV v env
@@ -198,8 +198,8 @@ let rec dead_variable_elim env p =
     | funs' -> CPS.Fix(funs', e')
     end
 
-	| CPS.Switch(v, clauses) ->
-    CPS.Switch(
+	| CPS.Match(v, clauses) ->
+    CPS.Match(
       v,
       List.map (fun (vs, e) -> (vs, dead_variable_elim env e)) clauses
     )
@@ -256,8 +256,8 @@ let rec beta_contraction env p remap =
     | _ -> CPS.Fix(funs', e')
     end
 
-	| CPS.Switch(v, clauses) ->
-    CPS.Switch(
+	| CPS.Match(v, clauses) ->
+    CPS.Match(
       remap_val remap v,
       List.map (fun (vs, e) -> (vs, beta_contraction env e remap)) clauses
     )

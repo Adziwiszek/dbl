@@ -9,6 +9,9 @@ exception Runtime_error = ExternalUtils.Runtime_error
 (** Evaluator *)
 (* ========================================================================= *)
 
+(* run_stack : value -> frame list -> unit 
+   run_stack : value -> ans
+ *)
 let run_stack (v : value) (stack : frame list) : unit =
   match stack with
   | [] -> failwith "Runtime error"

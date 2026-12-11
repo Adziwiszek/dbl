@@ -4,8 +4,6 @@
 
 open Common
 
-type cont = T.value -> T.cexp 
-
 let cps_conversion_error err_msg = failwith ("Internal CPS conversion error: " ^ err_msg)
 
 let convert_lit (l : S.lit) : T.value =
@@ -23,7 +21,7 @@ let convert_value (v : S.value) : T.value =
   | S.VLit l -> convert_lit l
   | S.VExtern s -> T.Extern s
 
-let rec tr_expr (e : S.expr) (c : cont) : T.program =
+let rec tr_expr (e : S.expr) (c : T.cont) : T.program =
   match e with
   | S.EValue v -> tr_value v c
 
@@ -94,19 +92,38 @@ let rec tr_expr (e : S.expr) (c : cont) : T.program =
       T.Fix([c_as_fun], T.Match(v_cps, cps_clauses))
     ) 
 
-  (* TODO: Algebraic effects *)
-  | S.ELabel _ -> failwith "label"
-  | S.EShift _ -> failwith "shift"
-  | S.EReset _ -> failwith "reset"
-  | S.ERepl _ | S.EReplExpr _ -> cps_conversion_error "Can't translate REPL commands (ERepl | EReplExpr)"
+  (* Algebraic effects will be handled during runtime. *)
+  | S.ELabel(var, e) ->
+    T.Label(var, tr_expr e c)
 
-and tr_value (v : S.value) (c : cont) =
+  | S.EShift(label, delim_vars, v, e) ->
+    T.Shift0(convert_value label, delim_vars, v, tr_expr e c)
+
+  | S.EReset(label, delim_vals, body, ret_v, ret_e) ->
+    (* TODO: Fix this translation to CPS. 
+       I don't know how to translate the body of the reset
+     and of the return clause. Also what to do with the cont
+     which has rest of the program? In te evaluator it is pushed to the
+     frame stack but how to handle it during compilation? *)
+    T.Reset0(
+      convert_value label,
+      List.map convert_value delim_vals,
+      (* TODO: fix these, probably wrong now *)
+      tr_expr body (fun b -> Halt b), 
+      (ret_v , tr_expr ret_e (fun x -> Halt x)),
+      c (T.Int 42)
+    )
+
+  | S.ERepl _ | S.EReplExpr _ ->
+      cps_conversion_error "Can't translate REPL commands (ERepl | EReplExpr)"
+
+and tr_value (v : S.value) (c : T.cont) =
   match v with
   | S.VVar v -> c (T.Var v) 
   | S.VLit l -> tr_lit l c
   | S.VExtern s -> c (T.Extern s)
 
-and tr_lit (l : S.lit) (c : cont) =
+and tr_lit (l : S.lit) (c : T.cont) =
   match l with
   | S.LNum n -> c (T.Int n)
   | S.LStr s -> c (T.String s) 

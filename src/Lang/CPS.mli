@@ -8,7 +8,6 @@ type var = Var.t
 
 type value =
 	| Var of var
-	| Label of var
 	| Int of int
   | Int64 of int64
 	| String of string
@@ -40,11 +39,33 @@ type cexp =
       `clause list`, list of clauses
   *)
 
+  (** Algebraic effect operators that will be translated to runtime function
+    calls during translation from CPS to CFG. *)
+  | Label of var * cexp
+  (** Generating fresh runtime label *)
+
+  | Shift0 of value * var list * var * cexp
+
+  | Reset0 of value * value list * cexp * return_clause * cexp
+  (** Reset-0 operator. Parameters in order of appearance:
+    1) runtime label
+    2) stored values
+    3) Reset-0 body
+    4) return clause
+    5) a continuation that will be pushed to the frame stack
+       during runtime
+  *)
+
   | Halt of value
 
 and clause = var list * cexp
 (** List of variables that will be bound to values of a constructor
   and claues body. *)
+
+and return_clause = var * cexp
+(** Return clause of the Reset0 operator. *)
+
+type cont = value -> cexp 
 
 (** Program *)
 type program = cexp

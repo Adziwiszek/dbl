@@ -10,7 +10,6 @@ let tr_var x = Sym (Var.unique_name x)
 let tr_value v =
   match v with
 	| Var v -> tr_var v
-	| Label v -> tr_var v
 	| Int n -> Sym (string_of_int n)
   | Int64 n -> Sym (Int64.to_string n)
 	| String s -> Sym (Printf.sprintf "\"%s\"" (String.escaped s))

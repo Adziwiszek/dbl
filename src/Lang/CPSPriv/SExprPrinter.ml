@@ -21,6 +21,26 @@ let rec tr_expr (e : cexp) : SExpr.t =
 	| App _ -> tr_app e
   | Fix _ -> tr_fn e
 	| Match _ -> tr_match e
+  | Label(x, body) ->
+    List [ Sym "label"; tr_var x; tr_expr body ]
+  | Shift0(v, xs, k, body) ->
+    List [
+      Sym "shift";
+      tr_value v;
+      List (List.map tr_var xs);
+      tr_var k;
+      tr_expr body
+    ]
+  | Reset0(v, vs, body, (x, ret), rest) ->
+    List [
+      Sym "reset";
+      tr_value v;
+      List (List.map tr_value vs);
+      tr_expr body;
+      tr_var x;
+      tr_expr ret;
+      tr_expr rest
+    ]
   | Halt s -> List [Sym "Halt"; tr_value s]
 
 and tr_fn (e : cexp) : SExpr.t =

@@ -45,6 +45,13 @@ type cexp =
   (** Generating fresh runtime label *)
 
   | Shift0 of value * var list * var * cexp
+  (** Shift0 operator.
+    1) runtime label
+    2) list of variables that represent values stored at
+      the delimiter
+    3) continuation variable
+    4) body 
+  *)
 
   | Reset0 of value * value list * cexp * return_clause * cexp
   (** Reset-0 operator. Parameters in order of appearance:

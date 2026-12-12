@@ -16,7 +16,8 @@ let rec fv (cexp : CPS.cexp) : Var.Set.t =
   let of_vals vs =
     List.fold_left (fun s v -> Var.Set.union s (of_val v)) Var.Set.empty vs in
   match cexp with
-  | CPS.Ctor(_, vs, v, k) -> Var.Set.union (of_vals vs) (Var.Set.remove v (fv k))
+  | CPS.Ctor(_, vs, v, k) ->
+    Var.Set.union (of_vals vs) (Var.Set.remove v (fv k))
   | CPS.App(v, vs) -> of_vals (v :: vs)
   | CPS.Halt v -> of_val v
   | CPS.Fix(funs, k) ->
@@ -30,6 +31,13 @@ let rec fv (cexp : CPS.cexp) : Var.Set.t =
     List.fold_left (fun acc (xs, b) ->
       Var.Set.union acc (Var.Set.diff (fv b) (Var.Set.of_list xs)))
       (of_val v) cls
+  | CPS.Label(x, e) -> Var.Set.(diff (fv e) (singleton x))
+  | CPS.Shift0(_, vars, cont_var, body) ->
+    Var.Set.(union (of_list vars) (singleton cont_var) |> diff (fv body))
+  | CPS.Reset0(_, _, body, (x, ret), cont) ->
+    let fv_ret = Var.Set.(diff (fv ret) (singleton x)) in  
+    Var.Set.(union fv_ret (fv body) |> union (fv cont))
+
 
 (**
    Environment for contraction optimizations.
@@ -44,12 +52,14 @@ module Env : sig
       ; selfRec : bool
       }
     | CtorInfo
+    | LabelInfo
   type t' = { info : info; usages : int; calls : int }
 
   val initial : t
 
   val add_ctor : CPS.var -> t -> t
   val add_fun  : finfo -> t -> t
+  val add_label  : CPS.var -> t -> t
 
   val call : CPS.var -> t -> t
   val callV : CPS.value -> t -> t
@@ -74,6 +84,7 @@ end = struct
       ; selfRec : bool
       }
     | CtorInfo
+    | LabelInfo
   type t' = { info : info; usages : int; calls : int }
 
   type t = t' Var.Map.t
@@ -81,7 +92,10 @@ end = struct
   let initial = Var.Map.empty
   let find = Var.Map.find_opt
 
-  let add_ctor var env = Var.Map.add var { info = CtorInfo; usages = 0; calls = 0 } env
+  let add_ctor var env =
+    Var.Map.add var { info = CtorInfo; usages = 0; calls = 0 } env
+  let add_label var env =
+    Var.Map.add var { info = LabelInfo; usages = 0; calls = 0 } env
 
   let add_fun (f, vs, body) env = 
     let body_fv = fv body in
@@ -154,6 +168,9 @@ end = struct
     | _ -> false
 end
 
+let use_vals vs env = List.fold_left (fun acc v -> Env.useV v acc) env vs
+let use_vars vs env = List.fold_left (fun acc v -> Env.use v acc) env vs
+
 (**
    Collects statistics about the prograp p into the env.
  *)
@@ -175,6 +192,14 @@ let rec count_statistics p env =
 	| CPS.Match(v, clauses) -> 
     List.fold_left (fun env (_, body) -> count_statistics body env) env clauses
     |> Env.useV v
+  | CPS.Label(x, cont) -> Env.add_label x env |> count_statistics cont
+  | CPS.Shift0(v, _, _, body) ->
+    Env.useV v env (* |> use_vars vars *) |> count_statistics body
+  | CPS.Reset0(v, _, body, (x, ret), cont) ->
+    Env.useV v env
+    |> count_statistics body
+    |> count_statistics ret
+    |> count_statistics cont
   | CPS.Halt v -> Env.useV v env
 
 (**
@@ -210,6 +235,24 @@ let rec dead_variable_elim env p =
     CPS.Match(
       v,
       List.map (fun (vs, e) -> (vs, dead_variable_elim env e)) clauses
+    )
+
+  | CPS.Label(x, cont) ->
+    let cont' = dead_variable_elim env cont in
+    if Env.used x env = 0
+    then cont'
+    else CPS.Label(x, cont')
+
+  | CPS.Shift0(v, vs, cont, body) ->
+    CPS.Shift0(v, vs, cont, dead_variable_elim env body)
+
+  | CPS.Reset0(v, vs, body, (x, ret), cont) ->
+    CPS.Reset0(
+      v,
+      vs,
+      dead_variable_elim env body,
+      (x, dead_variable_elim env ret),
+      dead_variable_elim env cont
     )
 
 let remap_var remap v =
@@ -274,6 +317,21 @@ let rec beta_contraction env p remap =
       List.map (fun (vs, e) -> (vs, beta_contraction env e remap)) clauses
     )
 
+  | CPS.Label(x, cont) -> CPS.Label(x, beta_contraction env cont remap)
+
+  | CPS.Shift0(v, vs, cont, body) ->
+    CPS.Shift0(v, vs, cont, beta_contraction env body remap)
+
+  | CPS.Reset0(v, vs, body, (x, ret), cont) ->
+    CPS.Reset0(
+      v,
+      remap_vals remap vs,
+      beta_contraction env body remap,
+      (x, beta_contraction env ret remap),
+      beta_contraction env cont remap
+    )
+
+
 (**
   Constant propagation in the CPS program.
  *)
@@ -296,7 +354,7 @@ let rec constant_folding limit p =
     let p2 = dead_variable_elim (recount p1) p1 in
     SExpr.pretty_stdout (Lang.CPS.to_sexpr p2);
     check_scoped p2;
-    recount p2 |> Env.print_all_funs;
+    (* recount p2 |> Env.print_all_funs;*)
     if p2 = p then p else constant_folding (limit - 1) p2
 
 let opt_program p = 

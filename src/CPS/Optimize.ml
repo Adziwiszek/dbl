@@ -275,6 +275,51 @@ let var_of_val = function
   | CPS.Var f -> f
   | _ -> report_error "Expected var!"
 
+let val_is_var = function
+  | CPS.Var _ -> true
+  | _ -> false
+
+let val_eq a b =
+  match a, b with
+  | CPS.Var v, CPS.Var w -> Var.equal v w
+  | CPS.Int n, CPS.Int m -> n = m
+  | CPS.Int64 n, CPS.Int64 m -> n = m
+  | CPS.String s, CPS.String t -> String.equal s t
+  | CPS.Extern s, CPS.Extern t -> String.equal s t
+  | _ -> false
+let vals_eq = List.for_all2 val_eq
+
+let rec resolve remap v =
+  match v with
+  | CPS.Var x ->
+    begin match Var.Map.find_opt x remap with
+    | Some v' -> resolve remap v'
+    | None -> v
+    end
+  | _ -> v
+
+let aux_eta_reduce (f, args, body) remap env =
+  match body with
+  | CPS.App((CPS.Var g), args')
+    when vals_eq (List.map (fun f -> CPS.Var f) args) args'
+      && not (List.mem g args) ->
+    begin match resolve remap (CPS.Var g) with
+    | CPS.Var g' when Var.equal g' f || Env.can_inline g' env -> None
+    | target -> Some (Var.Map.add f target remap)
+    end
+  | _ -> None
+
+let eta_reduce funs remap env =
+  let rec aux funs remap acc =
+    match funs with
+    | [] -> remap, acc
+    | f :: fs ->
+      begin match aux_eta_reduce f remap env with
+      | None -> aux fs remap (f :: acc)
+      | Some remap -> aux fs remap acc
+      end
+  in aux funs remap []
+
 (**
    Beta contraction is the beta expansion of function that are called only
    once.
@@ -297,7 +342,10 @@ let rec beta_contraction env p remap =
   | CPS.Halt v -> CPS.Halt (remap_val remap v)
 
 	| CPS.Fix(funs, e) -> 
-    let funs' = 
+    (* Eta reduction - do this in another run *)
+    let remap, funs = eta_reduce funs remap env in
+    (* Filter unused functions and optimize the ones that will be left *)
+    let funs = 
       funs
       (* Don't optimize functions that will be inlined. Their bodies
        will be optimized at their call sites. *)
@@ -306,9 +354,9 @@ let rec beta_contraction env p remap =
           (f, vars, beta_contraction env body remap))
     in
     let e' = beta_contraction env e remap in
-    begin match funs' with
+    begin match funs with
     | [] -> e'
-    | _ -> CPS.Fix(funs', e')
+    | _ -> CPS.Fix(funs, e')
     end
 
 	| CPS.Match(v, clauses) ->

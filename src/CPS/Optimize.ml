@@ -30,6 +30,10 @@ let rec fv (cexp : CPS.cexp) : Var.Set.t =
     List.fold_left (fun acc (xs, b) ->
       Var.Set.union acc (Var.Set.diff (fv b) (Var.Set.of_list xs)))
       (of_val v) cls
+  | CPS.Label(l, e) -> Var.Set.(diff (fv e) (singleton l))
+  | CPS.Mcont(v, (l, vs, ret)) ->
+    Var.Set.(of_vals (v :: l :: vs) |> union (of_val ret))
+  | CPS.Shift(l, k, b) -> Var.Set.union (of_vals [l; k]) (Var.Set.singleton b)
 
 (**
    Environment for contraction optimizations.
@@ -44,11 +48,13 @@ module Env : sig
       ; selfRec : bool
       }
     | CtorInfo
+    | LabelInfo
   type t' = { info : info; usages : int; calls : int }
 
   val initial : t
 
   val add_ctor : CPS.var -> t -> t
+  val add_label : CPS.var -> t -> t
   val add_fun  : finfo -> t -> t
 
   val call : CPS.var -> t -> t
@@ -74,6 +80,7 @@ end = struct
       ; selfRec : bool
       }
     | CtorInfo
+    | LabelInfo
   type t' = { info : info; usages : int; calls : int }
 
   type t = t' Var.Map.t
@@ -82,6 +89,7 @@ end = struct
   let find = Var.Map.find_opt
 
   let add_ctor var env = Var.Map.add var { info = CtorInfo; usages = 0; calls = 0 } env
+  let add_label var env = Var.Map.add var { info = LabelInfo; usages = 0; calls = 0 } env
 
   let add_fun (f, vs, body) env = 
     let body_fv = fv body in
@@ -175,7 +183,14 @@ let rec count_statistics p env =
 	| CPS.Match(v, clauses) -> 
     List.fold_left (fun env (_, body) -> count_statistics body env) env clauses
     |> Env.useV v
+  | CPS.Label(v, e) ->
+    Env.add_label v env |> count_statistics e
+  | CPS.Mcont(b, (l, vs, ret)) ->
+    Env.(List.fold_left (Fun.flip useV) env vs |> useV b |> useV l |> useV ret)
+  | CPS.Shift(l, k, b) ->
+    Env.(useV l env |> useV k |> use b)
   | CPS.Halt v -> Env.useV v env
+
 
 (**
    Performs dead variable elimination, eliminates variables that are not used
@@ -211,6 +226,15 @@ let rec dead_variable_elim env p =
       v,
       List.map (fun (vs, e) -> (vs, dead_variable_elim env e)) clauses
     )
+
+  | CPS.Label(v, e) ->
+    let e' = dead_variable_elim env e in
+    if Env.used v env = 0 then e' else CPS.Label(v, e')
+
+  | CPS.Mcont _ -> p
+
+  | CPS.Shift _ -> p
+
 
 let remap_var remap v =
   match Var.Map.find_opt v remap with
@@ -273,6 +297,15 @@ let rec beta_contraction env p remap =
       remap_val remap v,
       List.map (fun (vs, e) -> (vs, beta_contraction env e remap)) clauses
     )
+
+  | CPS.Label(v, e) -> CPS.Label(v, beta_contraction env e remap)
+
+  | CPS.Mcont(b, (l, vs, ret)) ->
+    CPS.Mcont(remap_val remap b, (l, remap_vals remap vs, remap_val remap ret))
+
+  (* Shifts body should only be used in the shift so we don't have to remap
+   b here, it shouldn't change. *)
+  | CPS.Shift(l, k, b) -> CPS.Shift(l, remap_val remap k, b)
 
 (**
   Constant propagation in the CPS program.

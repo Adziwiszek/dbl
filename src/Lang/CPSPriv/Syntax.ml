@@ -20,7 +20,7 @@ type cexp =
 
 and clause = var list * cexp
 
-and delim = value * value list * var
+and delim = value * value list * value
 
 type cont = value -> cexp 
 

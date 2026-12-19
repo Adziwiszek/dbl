@@ -68,7 +68,7 @@ and tr_mcont e =
   | _ -> tr_expr e
 
 and tr_delim (label, delim_vals, ret_var) =
-  List ([ Sym "delim"; tr_value label; tr_var ret_var ] @ 
+  List ([ Sym "delim"; tr_value label; tr_value ret_var ] @ 
         List.map tr_value delim_vals)
 
 and tr_shift e =

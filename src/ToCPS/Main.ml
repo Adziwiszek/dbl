@@ -109,7 +109,7 @@ let rec tr_expr (e : S.expr) (c : cont) : T.program =
   | S.EReset(label, vs, body, ret_v, ret_e) ->
     tr_expr body (CFun (fun v ->
       let f = Var.fresh () in
-      let delim = (convert_value label, List.map convert_value vs, f) in
+      let delim = (convert_value label, List.map convert_value vs, (T.Var f)) in
       T.Fix([tr_fun f [ret_v] ret_e], T.Mcont(v, delim))
     ))
 

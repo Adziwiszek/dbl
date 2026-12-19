@@ -76,7 +76,7 @@ and clause = var list * cexp
 (** List of variables that will be bound to values of a constructor
   and claues body. *)
 
-and delim = value * value list * var
+and delim = value * value list * value
 (** Delimeter. Holds label, values stored at the delimeter and a variable
  that stores function for the return clause *)
 

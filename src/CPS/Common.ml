@@ -3,3 +3,5 @@
  *)
 
 module CPS = Lang.CPS
+module S = Lang.Untyped
+module T = Lang.CPS

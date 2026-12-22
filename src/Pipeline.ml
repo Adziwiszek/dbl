@@ -71,7 +71,7 @@ let cps_pipeline prog =
   |> CoreTypeErase.tr_program
   (* Moje wyroby *)
   |> dump_sexpr true Lang.UntypedSExprPrinter.tr_program
-  |> ToCPS.Main.tr_program
+  |> Cps.ToCPS.tr_program
   |> dump_sexpr true Lang.CPS.to_sexpr
   |> Cps.Optimize.opt_program
   (*|> dump_sexpr true Lang.CPS.to_sexpr*)
@@ -98,5 +98,5 @@ let run_file fname =
 
 let compile_to_c fname =
   set_module_dirs ~fname ();
-  DblParser.Main.parse_file ~use_prelude:!use_prelude fname
-    |> cps_pipeline; ()
+  let _ = DblParser.Main.parse_file ~use_prelude:!use_prelude fname
+    |> cps_pipeline in ()

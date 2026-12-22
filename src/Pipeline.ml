@@ -74,6 +74,7 @@ let cps_pipeline prog =
   |> Cps.ToCPS.tr_program
   |> dump_sexpr true Lang.CPS.to_sexpr
   |> Cps.Optimize.opt_program
+  |> Cps.ClosureConversion.convert
   (*|> dump_sexpr true Lang.CPS.to_sexpr*)
 
 let nocore_pipeline prog =

@@ -2,6 +2,7 @@
  * See LICENSE for details.
  *)
 
+module C = ClosureLang
 module CPS = Lang.CPS
 module S = Lang.Untyped
 module T = Lang.CPS

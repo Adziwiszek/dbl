@@ -26,7 +26,8 @@ type cexp =
 
 and simp_exp =
   | Tuple of value list
-  | Proj of int * var
+  | Proj of int * value
+  | Value of value
 
 and delim = value * value list * value
 

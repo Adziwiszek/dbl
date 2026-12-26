@@ -3,4 +3,4 @@
  *)
 
 (** Performs closure conversion *)
-val convert : Lang.CPS.cexp -> Lang.CPS.cexp
+val convert : Lang.CPS.cexp -> ClosureLang.cexp * ClosureLang.func list

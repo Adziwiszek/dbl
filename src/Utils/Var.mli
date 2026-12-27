@@ -20,6 +20,9 @@ val fresh : ?name:string -> unit -> t
   different variables, [unique_name] return different names *)
 val unique_name : t -> string
 
+(** Same as unique_name but replaces '#' with '__' *)
+val comp_name : t -> string
+
 (** Equality of variables *)
 val equal : t -> t -> bool
 

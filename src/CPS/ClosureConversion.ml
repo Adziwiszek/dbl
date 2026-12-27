@@ -24,14 +24,17 @@ let funcs : C.func list ref = ref []
 let access rho v k =
   match v with
   | C.Var x ->
-    begin match Var.Map.find x rho with
-    | Local -> k v
-    | Field(i, env) ->
-      let t = Var.fresh () in
-      C.Let(t, C.Proj(i, C.Var env), k (C.Var t))
-    | Sibling(code, env) ->
-      let t = Var.fresh () in
-      C.Let(t, C.Tuple([C.Var code; C.Var env]), k (C.Var t))
+    begin match Var.Map.find_opt x rho with
+    | Some a -> begin match a with
+      | Local -> k v
+      | Field(i, env) ->
+        let t = Var.fresh () in
+        C.Let(t, C.Proj(i, C.Var env), k (C.Var t))
+      | Sibling(code, env) ->
+        let t = Var.fresh () in
+        C.Let(t, C.Tuple([C.Var code; C.Var env]), k (C.Var t))
+      end
+    | None -> failwith ("access failed, couldn't find access for " ^ (Var.unique_name x))
     end
   | _ -> k v
 
@@ -109,4 +112,7 @@ and tr_cls rho x (vs, e) =
       C.Let(v, C.Proj(n, C.Var x), add_let (n + 1) vs')
   in add_let 1 vs
 
-let convert p = cc Var.Map.empty p, !funcs
+let convert p =
+  prerr_endline "closure conversion";
+  let p' = cc Var.Map.empty p in
+  !funcs, p'

@@ -18,5 +18,8 @@ val fresh : unit -> t
 (** Return a string that uniquely identify the UID *)
 val to_string : t -> string
 
+(** Return a string that uniquely identify the UID *)
+val to_cvar : t -> string
+
 (** Finite maps from UIDs *)
 module Map : Map.S with type key = t

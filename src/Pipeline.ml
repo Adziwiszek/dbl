@@ -60,6 +60,11 @@ let core_pipeline prog =
   |> print_timing "type erasure" CoreTypeErase.tr_program
   |> print_timing "evaluation" Eval.eval_program
 
+let write_to_file s =
+  let oc = open_out "prog.c" in
+  Printf.fprintf oc "%s\n" s;
+  close_out oc
+
 let cps_pipeline prog =
   prog
   |> TypeInference.Main.tr_program
@@ -75,7 +80,8 @@ let cps_pipeline prog =
   |> dump_sexpr true Lang.CPS.to_sexpr
   |> Cps.Optimize.opt_program
   |> Cps.ClosureConversion.convert
-  (*|> dump_sexpr true Lang.CPS.to_sexpr*)
+  |> Cps.CGen.gen
+  |> fun p -> print_endline p; write_to_file p
 
 let nocore_pipeline prog =
   prog

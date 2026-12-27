@@ -18,4 +18,6 @@ let fresh () =
 
 let to_string x = Printf.sprintf "#%x" x
 
+let to_cvar x = Printf.sprintf "_%x" x
+
 module Map = Map.Make(Int)

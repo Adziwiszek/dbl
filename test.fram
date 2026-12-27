@@ -16,7 +16,19 @@ end
   some_extern x
 #}
 
+{#
 let _ = 
   handle bt = Exn { fail = effect () => 42 } in 
   let _ = (printStrLn ((bt.fail ()).toString)) in 13
+#}
+
+
+let some_extern =
+  (extern dbl_some_extern : Int ->[IO] Int)
+
+let f x = some_extern x
+
+let _ =
+  printStrLn (f 42).toString
+
 

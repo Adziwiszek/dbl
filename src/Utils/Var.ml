@@ -22,6 +22,9 @@ let fresh ?(name="x") () =
 let unique_name x =
   x.name ^ UID.to_string x.uid
 
+let comp_name x =
+  x.name ^ UID.to_cvar x.uid
+
 let equal x y = x == y
 
 module Set = Set.Make(Ordered)

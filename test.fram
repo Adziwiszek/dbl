@@ -29,6 +29,6 @@ let some_extern =
 let f x = some_extern x
 
 let _ =
-  printStrLn (f 42).toString
+  printStrLn (f (f 42)).toString
 
 

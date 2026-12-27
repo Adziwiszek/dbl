@@ -5,24 +5,25 @@
 open ClosureLang
 
 let emit = Printf.sprintf
+let toplevel : string ref = ref ""
 
 let rec gc p =
   match p with
-  (*| Let(v, Tuple [], e) -> gc e*)
+  | Let(v, Tuple [], e) -> gc (Let(v, Value(Int 0), e))
   | Let(v, se, e) ->
     let pre, post = gs se in
     emit "%s\nValue %s = %s;\n%s" pre (Var.comp_name v) post (gc e)
   | App(v, vs) ->
-    emit "\n%s(%s);\n" (uv v) (uvs vs)
+    emit "\nINVOKE(%s, %d, %s);\n" (uv v) (List.length vs) (uvs vs)
   | Switch(v, cexps) -> failwith "gen switch not implemented"
   | Label(v, e) -> failwith "gen label not implemented"
   | Mcont(v, d) -> failwith "gen mcont not implemented"
   | Shift _ -> failwith "gen shift not implemented"
-  | Halt v -> emit "PRINT_VAL(%s);" (uv v)
+  | Halt v -> emit "\nPRINT_VAL(%s);\n" (uv v)
 
 and gs = function
   | Tuple vs -> "", emit "ALLOC_TUPLE(%s)" (uvs vs)
-  | Proj(i, v) -> "", emit "ACCESS(%s, %d)" (uv v) i
+  | Proj(i, v) -> "", emit "FIELD(%s, %d)" (uv v) i
   | Value v -> "", gv v
 
 and uv = function
@@ -40,16 +41,20 @@ and uvs = function
 and arg_vs = function
   | [] -> ""
   | v :: [] -> emit "Value %s" (uv v)
-  | v :: vs -> emit "Value %s, %s" (uv v) (uvs vs)
+  | v :: vs -> emit "Value %s, %s" (uv v) (arg_vs vs)
 
 and gv = function
   | Var v -> emit "ALLOC_VAR(%s)" (Var.comp_name v)
-  | Int n -> emit "ALLOC_INT(%d)" n
+  | Int n -> emit "MKINT(%d)" n
   (*| Int64 n -> emit "ALLOC_INT64(%d)" n*)
   | String s -> emit "ALLOC_STR(%s)" s
   | Extern s -> emit "%s" s
 
 let gen_fun {name; args; body; env} =
+  toplevel := Printf.sprintf "%s\nvoid %s(%s);"
+    !toplevel 
+    (Var.comp_name name)
+    (List.map (fun v -> Var v) args |> arg_vs);
   emit "void %s(%s) {\n%s\n}\n"
     (Var.comp_name name)
     (List.map (fun v -> Var v) args |> arg_vs)
@@ -61,15 +66,20 @@ let top = {|
 #include <stdint.h>
 
 typedef intptr_t Value;
+typedef void (*Code)(void);
 
-#define ACCESS
+#define FIELD(v, i) (((Value *)(v))[i])
+#define MKINT(n)  ((Value)(((uintptr_t)(n) << 1) | 1))
+#define INTVAL(v) ((v) >> 1)
+#define IS_INT(v) ((v) & 1)
 #define ALLOC_TUPLE
-#define ALLOC_INT
-#define PRINT_VAL
+#define PRINT_VAL(v)
 
-#define dbl_some_extern
-#define dbl_printStrLn
-#define dbl_intToString
+#define INVOKE(f, n, ...)
+
+#define dbl_some_extern 0
+#define dbl_printStrLn 0
+#define dbl_intToString 0
 |}
 
 let gen (funs, p) =
@@ -80,4 +90,4 @@ let gen (funs, p) =
     | f :: fns -> emit "%s\n%s" (gen_fun f) (aux fns)
   in
   let toplevel_defs = aux funs in
-  emit "%s\n%s\nint main() {\n%s\n}" top toplevel_defs (gc p)
+  emit "%s\n%s\n\n%s\nint main() {\n%s\n}" top !toplevel toplevel_defs (gc p)

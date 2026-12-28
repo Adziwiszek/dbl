@@ -112,7 +112,12 @@ and tr_cls rho x (vs, e) =
       C.Let(v, C.Proj(n, C.Var x), add_let (n + 1) vs')
   in add_let 1 vs
 
+open ClosureSExprPrinter
+open SExpr
+
 let convert p =
   prerr_endline "closure conversion";
   let p' = cc Var.Map.empty p in
+  List ( List.map tr_fn !funcs ) |> pretty_stdout;
+  pretty_stdout (tr_expr p');
   !funcs, p'

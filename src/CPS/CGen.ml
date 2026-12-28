@@ -22,7 +22,7 @@ let rec gc p =
   | Halt v -> emit "\nPRINT_VAL(%s);\n" (uv v)
 
 and gs = function
-  | Tuple vs -> "", emit "ALLOC_TUPLE(%s)" (uvs vs)
+  | Tuple vs -> "", emit "(Value)alloc_tuple(%d, %s)" (List.length vs) (uvs vs)
   | Proj(i, v) -> "", emit "FIELD(%s, %d)" (uv v) i
   | Value v -> "", gv v
 
@@ -63,6 +63,7 @@ let gen_fun {name; args; body; env} =
 let top = {|
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdarg.h>
 #include <stdint.h>
 
 typedef intptr_t Value;
@@ -72,7 +73,6 @@ typedef void (*Code)(void);
 #define MKINT(n)  ((Value)(((uintptr_t)(n) << 1) | 1))
 #define INTVAL(v) ((v) >> 1)
 #define IS_INT(v) ((v) & 1)
-#define ALLOC_TUPLE
 #define PRINT_VAL(v)
 
 #define INVOKE(f, n, ...)
@@ -80,6 +80,17 @@ typedef void (*Code)(void);
 #define dbl_some_extern 0
 #define dbl_printStrLn 0
 #define dbl_intToString 0
+
+Value* alloc_tuple(int n, ...) {
+  va_list args;
+  Value *r = (Value*)malloc(n * sizeof(Value));
+  va_start(args, n);
+  for(int i = 0; i < n; i++) {
+    r[i] = va_arg(args, Value);
+  }
+  va_end(args);
+  return r;
+}
 |}
 
 let gen (funs, p) =

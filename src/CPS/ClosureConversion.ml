@@ -48,32 +48,36 @@ let rec cc rho p =
   match p with
 	| CPS.Fix(funs, e) ->
     let z = Var.Set.elements (group_fv funs) in
-    let inner_env = Var.fresh () in
-    let outer_env = Var.fresh () in
-    let inner =
-      List.mapi (fun i y -> (y, Field(i, inner_env))) z
-      @ List.map (fun (f, _, _) -> (f, Sibling(f, inner_env))) funs
-    |> List.to_seq |> Var.Map.of_seq in
-    List.iter (fun (f, args, b) ->
-      let r = List.fold_left (fun r p -> Var.Map.add p Local r) inner args in
+    let fs = List.map (fun (f, _, _) -> f) funs in
+    let env_var = Var.fresh () in
+    let inner_rho = 
+      List.mapi (fun i v -> (i, v)) (fs @ z) |>
+      List.fold_left (fun r (i, v) -> Var.Map.add v (Field(i, env_var)) r) rho
+    in
+    let new_f_names = List.map (fun (_, args, b) ->
+      let new_f_name = Var.fresh () in
+      let r = List.fold_left (fun r v -> Var.Map.add v Local r) inner_rho args in
       let body = cc r b in
-      funcs := { name = f; env = inner_env; args = args; body } :: !funcs)
-      funs;
-    let outer =
-      List.fold_left (fun r (f, _, _) -> Var.Map.add f Local r) rho funs in
-    access_all rho (List.map (fun y -> C.Var y) z) (fun zs ->
-      C.Let(outer_env, C.Tuple(zs),
-        List.fold_right
-          (fun (f, _, _) e -> C.Let(f, C.Tuple([C.Var f; C.Var outer_env]), e))
-          funs (cc outer e)))
+      funcs := {name = new_f_name; env = env_var; body = body; args = env_var :: args } :: !funcs;
+      C.Var new_f_name
+      ) funs
+    in
+    let e_rho = List.fold_left (fun r (f, _, _) -> Var.Map.add f Local r) rho funs in
+    access_all rho (List.map (fun v -> C.Var v) z) (fun zs ->
+      let env_vars = new_f_names @ zs in
+      C.Let(env_var, C.Tuple(env_vars), 
+      List.fold_right (fun ((f, _, _), new_f) e ->
+        C.Let(f, C.Tuple([new_f; C.Var env_var]), e))
+        (List.combine funs new_f_names) (cc e_rho e)
+      )
+    )
 
 	| CPS.App(v, vs) ->
     access_all rho (trvl (v :: vs)) (fun l ->
       let f = List.hd l and args = List.tl l in
-      let code = Var.fresh () and env = Var.fresh () in
+      let code = Var.fresh () in
       C.Let(code, C.Proj(0, f),
-      C.Let(env, C.Proj(1, f),
-      C.App(C.Var code, (C.Var env) :: args)))
+      C.App(C.Var code, f :: args))
     )
 
   | CPS.Ctor(n, vs, v, e) ->

@@ -24,17 +24,17 @@ let rec tr_expr (e : cexp) : SExpr.t =
 and tr_let e =
   match e with
   | Let(v, se, e) ->
-    List ( Sym "let" :: tr_var v :: tr_se se :: tr_expr e :: [] )
+    List ( Sym "let" :: tr_var v :: tr_se se :: [tr_expr e])
   | _ -> tr_expr e
 
 and tr_se se =
   match se with
   | Tuple vs -> List ( Sym "tuple" :: List.map tr_value vs )
-  | Proj(i, v) -> List ( Sym "proj" :: Sym (string_of_int i) :: tr_value v :: [])
+  | Proj(i, v) -> List ( Sym "proj" :: Sym (string_of_int i) :: [tr_value v])
   | Value v -> tr_value v
 
 and tr_fn {name;args;body;env} =
-  List ( Sym "fn" :: tr_var name :: List.map tr_var args @ [tr_expr body] )
+  List ( Sym "fn" :: (List (Sym "env" :: [tr_var env])) :: tr_var name :: List.map tr_var args @ [tr_expr body] )
 
 and tr_app e =
   match e with

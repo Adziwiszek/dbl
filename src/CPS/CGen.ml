@@ -50,11 +50,17 @@ and gv = function
   | String s -> emit "ALLOC_STR(%s)" s
   | Extern s -> emit "%s" s
 
+let gen_ass vs =
+  let rec aux vs i =
+    match vs with
+    | [] -> ""
+    | v :: vs' -> emit "Value %s = R[%d];\n%s" (Var.comp_name v) i (aux vs' (i+1))
+  in aux vs 0
+
 let gen_fun {name; args; body; env} =
-  let fun_dec = emit "void %s(%s)"
-    (Var.comp_name name) (List.map (fun v -> Var v) args |> arg_vs) in
+  let fun_dec = emit "void %s()" (Var.comp_name name) in
   toplevel := emit "%s\n%s;" !toplevel fun_dec;
-  emit "%s {\n%s\n}\n" fun_dec (gc body)
+  emit "%s {\n%s\n%s\n}\n" fun_dec (gen_ass args) (gc body)
 
 let top = {|
 #include <stdio.h>
@@ -66,21 +72,13 @@ typedef intptr_t Value;
 typedef void (*Code)(void);
 
 Value R[32] = {};
-Code next;
+Code next = NULL;
 
 #define FIELD(v, i) (((Value *)(v))[i])
 #define MKINT(n)  ((Value)(((uintptr_t)(n) << 1) | 1))
 #define INTVAL(v) ((v) >> 1)
 #define IS_INT(v) ((v) & 1)
-#define PRINT_VAL(v)
-
-#define INVOKE(f, n, ...)
-
-#define dbl_some_extern 0
-#define dbl_printStrLn 0
-#define dbl_intToString 0
-#define dbl_subInt64 0
-#define dbl_negInt64 0
+#define PRINT_VAL(v) do { printf("%lld\\n", (long long)(v)); next = NULL; } while (0)
 
 Value* alloc_tuple(int n, ...) {
   va_list args;
@@ -93,11 +91,45 @@ Value* alloc_tuple(int n, ...) {
   return r;
 }
 
-void run() {
+void invoke(Code f, int n, ...) {
+  va_list args;
+
+  if (n < 0 || n > 32) {
+    fprintf(stderr, "invalid number of invocation arguments: %d\\n", n);
+    abort();
+  }
+
+  va_start(args, n);
+  for(int i = 0; i < n; i++) {
+    R[i] = va_arg(args, Value);
+  }
+  va_end(args);
+
+  next = f;
+}
+#define INVOKE(f, n, ...) invoke((Code)(uintptr_t)(f), n, __VA_ARGS__)
+
+void run(void) {
   while(next) {
-    next();
+    Code f = next;
+    next = NULL;
+    f();
   }
 }
+
+#define dbl_some_extern 0
+#define dbl_printStrLn 0
+#define dbl_intToString 0
+#define dbl_subInt64 0
+void dbl_negInt64_code() {
+  Value k = R[1];
+  Value x = R[2];
+  INVOKE(k, 1, (Value)(-(intptr_t)x));
+}
+Value dbl_negInt64[2] = {
+  (Value)(uintptr_t)&dbl_negInt64_code,
+  0
+};
 |}
 
 let gen (funs, p) =
@@ -108,4 +140,4 @@ let gen (funs, p) =
     | f :: fns -> emit "%s\n%s" (gen_fun f) (aux fns)
   in
   let toplevel_defs = aux funs in
-  emit "%s\n%s\n\n%s\nint main() {\n%s\n}" top !toplevel toplevel_defs (gc p)
+  emit "%s\n%s\n\n%s\nint main() {\nnext = NULL;\n%s\nrun();\nreturn 0;\n}" top !toplevel toplevel_defs (gc p)

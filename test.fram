@@ -1,7 +1,6 @@
-let f (x : Int) = x
+let f (x : Int) = x + 1
 
 let _ =
-  let x : Int = 42 in
-  printStrLn x.toString
+  printStrLn (f (f 40)).toString
 
 

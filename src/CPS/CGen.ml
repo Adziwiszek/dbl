@@ -28,7 +28,7 @@ and gs = function
 
 and uv = function
   | Var v -> emit "%s" (Var.comp_name v)
-  | Int n -> emit "%d" n
+  | Int n -> emit "MKINT(%d)" n
   | Int64 n -> emit "%Ld" n
   | String s -> emit "%s" s
   | Extern s -> emit "%s" s
@@ -67,6 +67,7 @@ let top = {|
 #include <stdlib.h>
 #include <stdarg.h>
 #include <stdint.h>
+#include <string.h>
 
 typedef intptr_t Value;
 typedef void (*Code)(void);
@@ -75,10 +76,21 @@ Value R[32] = {};
 Code next = NULL;
 
 #define FIELD(v, i) (((Value *)(v))[i])
-#define MKINT(n)  ((Value)(((uintptr_t)(n) << 1) | 1))
-#define INTVAL(v) ((v) >> 1)
+#define MKINT(n) ((Value)(((uintptr_t)(n) << 1) | 1))
+#define INTVAL(v) ((intptr_t)((v) >> 1))
 #define IS_INT(v) ((v) & 1)
-#define PRINT_VAL(v) do { printf("%lld\\n", (long long)(v)); next = NULL; } while (0)
+#define MKINT64(n) ((Value)(int64_t)(n))
+#define INT64VAL(v) ((int64_t)(v))
+#define PRINT_VAL(v)                                                           \
+  do {                                                                         \
+    if (IS_INT(v)) {                                                           \
+      printf("%lld\n", (long long)INTVAL(v));                                  \
+    } else {                                                                   \
+      printf("%lld\n", (long long)INT64VAL(v));                                \
+    }                                                                          \
+    next = NULL;                                                               \
+    printf("FINISHED PROGRAM\n");                                              \
+  } while (0)
 
 Value* alloc_tuple(int n, ...) {
   va_list args;
@@ -117,19 +129,25 @@ void run(void) {
   }
 }
 
-#define dbl_some_extern 0
-#define dbl_printStrLn 0
-#define dbl_intToString 0
-#define dbl_subInt64 0
-void dbl_negInt64_code() {
-  Value k = R[1];
-  Value x = R[2];
-  INVOKE(k, 1, (Value)(-(intptr_t)x));
+static void return_value(Value continuation, Value result) {
+  Value code = FIELD(continuation, 0);
+  INVOKE(code, 2, continuation, result);
 }
-Value dbl_negInt64[2] = {
-  (Value)(uintptr_t)&dbl_negInt64_code,
-  0
-};
+
+void dbl_intToString_code(void) {
+  char buffer[32];
+  snprintf(buffer, sizeof(buffer), "%lld", (long long)INTVAL(R[2]));
+  return_value(R[1], (Value)(uintptr_t)strdup(buffer));
+}
+
+Value dbl_intToString[2] = {(Value)(uintptr_t)&dbl_intToString_code, 0};
+
+void dbl_printStrLn_code(void) {
+  char *s = (char*)R[2];
+  printf("%s\n", s);
+  return_value(R[1], 0);
+}
+Value dbl_printStrLn[2] = {(Value)(uintptr_t)&dbl_printStrLn_code, 0};
 |}
 
 let gen (funs, p) =

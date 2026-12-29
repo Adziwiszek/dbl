@@ -29,7 +29,7 @@ and gs = function
 and uv = function
   | Var v -> emit "%s" (Var.comp_name v)
   | Int n -> emit "%d" n
-  (*| Int64 n -> emit "ALLOC_INT64(%d)" n*)
+  | Int64 n -> emit "%Ld" n
   | String s -> emit "%s" s
   | Extern s -> emit "%s" s
 
@@ -46,19 +46,15 @@ and arg_vs = function
 and gv = function
   | Var v -> emit "ALLOC_VAR(%s)" (Var.comp_name v)
   | Int n -> emit "MKINT(%d)" n
-  (*| Int64 n -> emit "ALLOC_INT64(%d)" n*)
+  | Int64 n -> emit "MKINT64(%Ld)" n
   | String s -> emit "ALLOC_STR(%s)" s
   | Extern s -> emit "%s" s
 
 let gen_fun {name; args; body; env} =
-  toplevel := Printf.sprintf "%s\nvoid %s(%s);"
-    !toplevel 
-    (Var.comp_name name)
-    (List.map (fun v -> Var v) args |> arg_vs);
-  emit "void %s(%s) {\n%s\n}\n"
-    (Var.comp_name name)
-    (List.map (fun v -> Var v) args |> arg_vs)
-    (gc body)
+  let fun_dec = emit "void %s(%s)"
+    (Var.comp_name name) (List.map (fun v -> Var v) args |> arg_vs) in
+  toplevel := emit "%s\n%s;" !toplevel fun_dec;
+  emit "%s {\n%s\n}\n" fun_dec (gc body)
 
 let top = {|
 #include <stdio.h>
@@ -68,6 +64,9 @@ let top = {|
 
 typedef intptr_t Value;
 typedef void (*Code)(void);
+
+Value R[32] = {};
+Code next;
 
 #define FIELD(v, i) (((Value *)(v))[i])
 #define MKINT(n)  ((Value)(((uintptr_t)(n) << 1) | 1))
@@ -80,6 +79,8 @@ typedef void (*Code)(void);
 #define dbl_some_extern 0
 #define dbl_printStrLn 0
 #define dbl_intToString 0
+#define dbl_subInt64 0
+#define dbl_negInt64 0
 
 Value* alloc_tuple(int n, ...) {
   va_list args;
@@ -90,6 +91,12 @@ Value* alloc_tuple(int n, ...) {
   }
   va_end(args);
   return r;
+}
+
+void run() {
+  while(next) {
+    next();
+  }
 }
 |}
 

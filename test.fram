@@ -1,34 +1,7 @@
-## let funkcja x = if x then 42 else 13
-
-
-data Exn E = { fail : Unit ->[E] Int }
-
-  {#
-let some_extern =
-  (extern dbl_some_extern : Int ->[IO] Unit)
-let funkcja bt = bt.fail ()
-
-rec
-  let f x = x
-  let g y = f (fn y => y) y
-end
-  let x = funkcja bt in
-  some_extern x
-#}
-
-{#
-let _ = 
-  handle bt = Exn { fail = effect () => 42 } in 
-  let _ = (printStrLn ((bt.fail ()).toString)) in 13
-#}
-
-
-let some_extern =
-  (extern dbl_some_extern : Int ->[IO] Int)
-
-let f x = some_extern x
+let f (x : Int) = x
 
 let _ =
-  printStrLn (f (f 42)).toString
+  let x : Int = 42 in
+  printStrLn x.toString
 
 

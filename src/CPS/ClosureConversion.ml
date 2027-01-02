@@ -28,8 +28,10 @@ let access rho v k =
     | Some a -> begin match a with
       | Local -> k v
       | Field(i, env) ->
+        let closure_env = Var.fresh () in
         let t = Var.fresh () in
-        C.Let(t, C.Proj(i, C.Var env), k (C.Var t))
+        C.Let(closure_env, C.Proj(1, C.Var env),
+          C.Let(t, C.Proj(i, C.Var closure_env), k (C.Var t)))
       | Sibling(code, env) ->
         let t = Var.fresh () in
         C.Let(t, C.Tuple([C.Var code; C.Var env]), k (C.Var t))

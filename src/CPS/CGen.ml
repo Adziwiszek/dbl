@@ -57,10 +57,12 @@ let gen_ass vs =
     | v :: vs' -> emit "Value %s = R[%d];\n%s" (Var.comp_name v) i (aux vs' (i+1))
   in aux vs 0
 
+let pfun name = emit "printf(\"Running function %s\\n\");" (Var.comp_name name)
+
 let gen_fun {name; args; body; env} =
   let fun_dec = emit "void %s()" (Var.comp_name name) in
   toplevel := emit "%s\n%s;" !toplevel fun_dec;
-  emit "%s {\n%s\n%s\n}\n" fun_dec (gen_ass args) (gc body)
+  emit "%s {\n%s\n%s\n%s\n}\n"  fun_dec (pfun name) (gen_ass args) (gc body)
 
 let top = {|
 #include <stdio.h>
@@ -74,6 +76,14 @@ typedef void (*Code)(void);
 
 Value R[32] = {};
 Code next = NULL;
+
+#define DEBUG
+void printR(int n) {
+  for(int i = 0; i < n; i++) {
+    printf("R[%d] = %lld, ", i, R[i]);
+  }
+  printf("\n");
+}
 
 #define FIELD(v, i) (((Value *)(v))[i])
 #define MKINT(n) ((Value)(((uintptr_t)(n) << 1) | 1))
@@ -123,6 +133,9 @@ void invoke(Code f, int n, ...) {
 
 void run(void) {
   while(next) {
+#ifdef DEBUG
+    printR(5);
+#endif
     Code f = next;
     next = NULL;
     f();
@@ -134,20 +147,45 @@ static void return_value(Value continuation, Value result) {
   INVOKE(code, 2, continuation, result);
 }
 
-void dbl_intToString_code(void) {
+#define MKEXTERN(name, code)                                                   \
+  void name##_code(void){printf("Running %s\n", #name);code}                                                 \
+                                                                               \
+  Value name[2] = {                                                            \
+    (Value)(uintptr_t)&name##_code,                                            \
+    0                                                                          \
+  };
+
+MKEXTERN(dbl_intToString, {
   char buffer[32];
   snprintf(buffer, sizeof(buffer), "%lld", (long long)INTVAL(R[2]));
   return_value(R[1], (Value)(uintptr_t)strdup(buffer));
-}
+})
 
-Value dbl_intToString[2] = {(Value)(uintptr_t)&dbl_intToString_code, 0};
-
-void dbl_printStrLn_code(void) {
+MKEXTERN(dbl_printStrLn, {
   char *s = (char*)R[2];
   printf("%s\n", s);
   return_value(R[1], 0);
-}
-Value dbl_printStrLn[2] = {(Value)(uintptr_t)&dbl_printStrLn_code, 0};
+})
+
+MKEXTERN(add2, {
+  Value closure = R[0];
+  Value env = FIELD(closure, 1);
+  Value x = FIELD(env, 0);
+  Value y = R[2];
+  return_value(R[1], MKINT(INTVAL(x) + INTVAL(y)));
+})
+
+MKEXTERN(dbl_addInt, {
+  Value k = R[1];
+  Value k_code = FIELD(k, 0);
+  Value x = R[2];
+
+  Value env = (Value)alloc_tuple(1, x);
+  Value partial = (Value)alloc_tuple(2, FIELD(add2, 0), env);
+
+  return_value(R[1], partial);
+  // INVOKE(k_code, 2, k, partial);
+})
 |}
 
 let gen (funs, p) =

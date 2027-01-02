@@ -81,7 +81,7 @@ let cps_pipeline prog =
   |> Cps.Optimize.opt_program
   |> Cps.ClosureConversion.convert
   |> Cps.CGen.gen
-  |> fun p -> print_endline p; write_to_file p
+  |> fun p -> write_to_file p
 
 let nocore_pipeline prog =
   prog

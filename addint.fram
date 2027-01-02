@@ -1,0 +1,6 @@
+let addInt = extern dbl_addInt : Int -> Int -> Int
+let intToString = extern dbl_intToString : Int -> String
+let printStrLn = extern dbl_printStrLn : String ->[IO] Unit
+
+let _ = printStrLn (intToString (addInt 1 41))
+
